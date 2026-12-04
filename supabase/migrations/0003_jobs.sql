@@ -1,0 +1,24 @@
+-- pg_cron scheduling for jobs. Jobs call protected API routes with JOB_SECRET, or run via Supabase Edge Functions.
+-- The API routes are idempotent + safe to retry. (spec section 15 + 18)
+-- Requires pg_cron + pg_net. If unavailable, use an external scheduler hitting /api/jobs/<name> with Bearer JOB_SECRET.
+
+-- Example (uncomment + set app URL + secret in Vault):
+-- select cron.schedule('dispatch-messages', '* * * * *',
+--   $$ select net.http_post(url:='https://APP_URL/api/jobs/dispatch-messages', headers:='{"Authorization":"Bearer JOB_SECRET"}'::jsonb); $$);
+-- select cron.schedule('order-escalation', '* * * * *',
+--   $$ select net.http_post(url:='https://APP_URL/api/jobs/order-escalation', headers:='{"Authorization":"Bearer JOB_SECRET"}'::jsonb); $$);
+-- select cron.schedule('expire-vouchers', '0 * * * *',
+--   $$ select net.http_post(url:='https://APP_URL/api/jobs/expire-vouchers', headers:='{"Authorization":"Bearer JOB_SECRET"}'::jsonb); $$);
+-- select cron.schedule('activate-scheduled', '5 0 * * *',
+--   $$ select net.http_post(url:='https://APP_URL/api/jobs/activate-scheduled', headers:='{"Authorization":"Bearer JOB_SECRET"}'::jsonb); $$);
+-- daily-birthday at 09:00 restaurant time: schedule in restaurant TZ. e.g. '0 9 * * *'
+-- select cron.schedule('daily-birthday', '0 9 * * *',
+--   $$ select net.http_post(url:='https://APP_URL/api/jobs/daily-birthday', headers:='{"Authorization":"Bearer JOB_SECRET"}'::jsonb); $$);
+-- select cron.schedule('data-retention-cleanup', '30 3 * * *',
+--   $$ select net.http_post(url:='https://APP_URL/api/jobs/data-retention-cleanup', headers:='{"Authorization":"Bearer JOB_SECRET"}'::jsonb); $$);
+
+-- Internal SQL-only fallbacks for voucher lifecycle (idempotent), if not using API routes:
+-- expire:
+--   update public.vouchers set status='expired' where status in ('scheduled','active') and expires_at < now();
+-- activate:
+--   update public.vouchers set status='active' where status='scheduled' and valid_from <= now() and expires_at > now();

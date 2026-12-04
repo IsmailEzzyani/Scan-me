@@ -1,0 +1,53 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 30 33% 98%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --primary: 24 90% 45%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 28 45% 94%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 30 20% 94%;
+    --muted-foreground: 215 16% 45%;
+    --accent: 28 50% 94%;
+    --accent-foreground: 222 47% 11%;
+    --destructive: 0 72% 45%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 28 20% 89%;
+    --input: 28 20% 88%;
+    --ring: 24 90% 45%;
+    --radius: 0.75rem;
+  }
+
+  * { @apply border-border; }
+
+  html { -webkit-text-size-adjust: 100%; }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    min-height: 100dvh;
+  }
+
+  /* Arabic: proper web font + RTL. Western digits preserved. */
+  html[dir="rtl"] body { font-family: "Noto Sans Arabic", "Segoe UI", Tahoma, "Arial", system-ui, sans-serif; }
+
+  /* visible focus + WCAG AA */
+  :focus-visible { @apply outline-none ring-2 ring-ring ring-offset-2; }
+
+  /* codes/prices/numbers always LTR inside RTL text */
+  .ltr-num { direction: ltr; unicode-bidi: isolate; }
+
+  /* min 44px tap targets */
+  button, [role="button"], a, input, select, textarea { @apply min-h-tap; }
+  .tap { min-width: 44px; min-height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+}

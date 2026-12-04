@@ -1,0 +1,12 @@
+{
+  "name": "TableGift",
+  "short_name": "TableGift",
+  "description": "Scan for the menu. Get a free appetizer.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#c2410c",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
