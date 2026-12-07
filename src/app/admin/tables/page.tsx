@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { QrCode } from "@/components/QrCode";
 import { Button } from "@/components/ui/button";
+import { AdminHeader } from "@/components/staff/AdminNav";
+import { useStaffAuth } from "@/components/staff/useStaffAuth";
 
 interface TableRow {
   id: string;
@@ -13,36 +15,28 @@ interface TableRow {
 }
 
 export default function AdminTablesPage() {
+  const { ready, authFetch, logout } = useStaffAuth();
   const [tables, setTables] = useState<TableRow[]>([]);
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [newNumber, setNewNumber] = useState("");
   const [loading, setLoading] = useState(true);
-  const [unauthorized, setUnauthorized] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-
-  const token = () => (typeof sessionStorage !== "undefined" ? sessionStorage.getItem("tg_staff") ?? "" : "");
 
   const loadTables = useCallback(async () => {
     setLoading(true);
     try {
-      const t = token();
-      const res = await fetch("/api/admin/tables", { headers: { Authorization: `Bearer ${t}` } });
-      if (res.status === 401) {
-        setUnauthorized(true);
-        return;
-      }
+      const res = await authFetch("/api/admin/tables");
       if (!res.ok) return;
-      setUnauthorized(false);
       const data = (await res.json()) as { tables?: TableRow[] };
       const list = data.tables ?? [];
       setTables(list);
 
       const pairs = await Promise.all(
         list.map(async (tbl) => {
-          const r = await fetch("/api/admin/tables", {
+          const r = await authFetch("/api/admin/tables", {
             method: "PUT",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` },
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ id: tbl.id }),
           });
           if (!r.ok) return [tbl.id, ""] as const;
@@ -54,19 +48,19 @@ export default function AdminTablesPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [authFetch]);
 
   useEffect(() => {
-    void loadTables();
-  }, [loadTables]);
+    if (ready) void loadTables();
+  }, [ready, loadTables]);
 
   async function addTable(e: React.FormEvent) {
     e.preventDefault();
     const num = newNumber.trim();
     if (!num) return;
-    await fetch("/api/admin/tables", {
+    await authFetch("/api/admin/tables", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token()}` },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ number: num }),
     });
     setNewNumber("");
@@ -76,9 +70,9 @@ export default function AdminTablesPage() {
   async function rotateToken(id: string) {
     setBusyId(id);
     try {
-      await fetch("/api/admin/tables", {
+      await authFetch("/api/admin/tables", {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token()}` },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id }),
       });
       await loadTables();
@@ -88,9 +82,7 @@ export default function AdminTablesPage() {
   }
 
   async function downloadPdf(mode: "per-page" | "sheet") {
-    const res = await fetch(`/api/admin/qr-pdf?mode=${mode}`, {
-      headers: { Authorization: `Bearer ${token()}` },
-    });
+    const res = await authFetch(`/api/admin/qr-pdf?mode=${mode}`);
     if (!res.ok) return;
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
@@ -111,44 +103,18 @@ export default function AdminTablesPage() {
     }
   }
 
-  if (unauthorized) {
-    return (
-      <main className="mx-auto max-w-lg px-4 py-12 text-center">
-        <div className="rounded-2xl border bg-card p-6 shadow-sm">
-          <h1 className="text-xl font-bold">Admin sign-in required</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Sign in with an Admin account to view, generate, rotate, and print table QR codes.
-          </p>
-          <div className="mt-5 flex justify-center gap-3">
-            <Link href="/staff/login">
-              <Button>Go to Staff / Admin Login</Button>
-            </Link>
-            <Link href="/">
-              <Button variant="outline">Back Home</Button>
-            </Link>
-          </div>
-        </div>
-      </main>
-    );
-  }
+  if (!ready) return null;
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-8">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <Link href="/admin" className="text-xs font-medium text-muted-foreground hover:text-primary">
-            ← Admin Dashboard
-          </Link>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight">Tables & QR Codes</h1>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => downloadPdf("per-page")}>
-            Download PDF (1/page)
-          </Button>
-          <Button variant="outline" onClick={() => downloadPdf("sheet")}>
-            Download PDF (2×2 sheet)
-          </Button>
-        </div>
+      <AdminHeader title="Tables & QR Codes" onLogout={logout} />
+      <div className="mb-4 flex flex-wrap justify-end gap-2">
+        <Button variant="outline" onClick={() => downloadPdf("per-page")}>
+          Download PDF (1/page)
+        </Button>
+        <Button variant="outline" onClick={() => downloadPdf("sheet")}>
+          Download PDF (2×2 sheet)
+        </Button>
       </div>
 
       <form onSubmit={addTable} className="mb-6 flex flex-wrap gap-2 rounded-xl border bg-card p-4 shadow-sm">

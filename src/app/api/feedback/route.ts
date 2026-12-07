@@ -2,7 +2,7 @@ import { z } from "zod";
 import { adminClient } from "@/lib/db/supabase";
 import { json, badRequest, zodError, serverError } from "@/lib/http";
 import { whatsappProvider } from "@/lib/providers";
-import { env, staffWhatsappNumbers } from "@/lib/env";
+import { staffWhatsappNumbers } from "@/lib/env";
 import { renderTemplate } from "@/lib/messaging/templates";
 
 const TAGS = ["food", "service", "speed", "ambiance", "value"] as const;

@@ -34,7 +34,7 @@ RUN npm run build
 
 # 4. Self-contained production runner (Next.js app + jobs CLI/scheduler + i18n + public + Supabase SQL)
 FROM base AS runner
-RUN apk add --no-cache curl tini postgresql16-client \
+RUN apk add --no-cache curl tini postgresql16-client font-noto-arabic \
   && addgroup --system --gid 1001 nodejs \
   && adduser --system --uid 1001 nextjs
 

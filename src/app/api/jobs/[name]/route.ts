@@ -8,6 +8,12 @@ import { env } from "@/lib/env";
 import { json, unauthorized, notFound, serverError } from "@/lib/http";
 
 const JOBS: Record<string, (now?: Date) => Promise<unknown>> = {
+  "queue": async () => {
+    await import("@/lib/jobs/handlers");
+    const { adminClient } = await import("@/lib/db/supabase");
+    const { processJobQueue } = await import("@/lib/queue");
+    return processJobQueue(adminClient(), { limit: 25 });
+  },
   "dispatch-messages": runDispatchMessages,
   "order-escalation": runOrderEscalation,
   "expire-vouchers": runExpireVouchers,

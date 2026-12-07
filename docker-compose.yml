@@ -78,6 +78,7 @@ services:
       retries: 10
 
   app:
+    image: tablegift:latest
     build:
       context: .
       dockerfile: Dockerfile
@@ -129,12 +130,12 @@ services:
       JOB_SECRET: ${JOB_SECRET:-dev-job-secret-change-me}
       ORDER_DELIVERY: ${ORDER_DELIVERY:-both}
       STAFF_WHATSAPP_NUMBERS: ${STAFF_WHATSAPP_NUMBERS:-}
-      RESTAURANT_TIMEZONE: ${RESTAURANT_TIMEZONE:-UTC}
+      RESTAURANT_TIMEZONE: ${RESTAURANT_TIMEZONE:-America/New_York}
+      ENABLE_DEV_OUTBOX: ${ENABLE_DEV_OUTBOX:-true}
+      SHOW_DEMO_QR: ${SHOW_DEMO_QR:-true}
 
   jobs:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: tablegift:latest
     command: ["jobs"]
     restart: unless-stopped
     depends_on:
@@ -143,7 +144,7 @@ services:
     environment:
       JOBS_TARGET_URL: http://app:3000
       JOB_SECRET: ${JOB_SECRET:-dev-job-secret-change-me}
-      RESTAURANT_TIMEZONE: ${RESTAURANT_TIMEZONE:-UTC}
+      RESTAURANT_TIMEZONE: ${RESTAURANT_TIMEZONE:-America/New_York}
 
 volumes:
   pgdata:

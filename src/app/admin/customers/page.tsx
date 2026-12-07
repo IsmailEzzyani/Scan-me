@@ -1,8 +1,126 @@
 "use client";
-import { useEffect, useState } from "react";
-const token = () => (typeof sessionStorage !== "undefined" ? sessionStorage.getItem("tg_staff") ?? "" : "");
-export default function Page() {
-  const [data, setData] = useState<unknown>(null);
-  useEffect(() => { (async () => { const res = await fetch("/api/admin/customers", { headers: { Authorization: "Bearer " + token() } }); if (res.ok) setData(await res.json()); })(); }, []);
-  return (<main className="mx-auto max-w-3xl px-4 py-6"><h1 className="mb-4 text-xl font-bold">Customers</h1><p className="mb-3 text-xs text-muted-foreground">CSV export (marketing-consented only): <code>/api/admin/customers?format=csv&amp;marketingOnly=1</code></p>{data ? <pre className="overflow-auto rounded-md border p-3 text-xs">{JSON.stringify(data, null, 2)}</pre> : <p>Loading…</p>}</main>);
+
+import { useCallback, useEffect, useState } from "react";
+import { AdminHeader } from "@/components/staff/AdminNav";
+import { useStaffAuth } from "@/components/staff/useStaffAuth";
+import { Button } from "@/components/ui/button";
+
+interface CustomerRow {
+  id: string;
+  name: string | null;
+  phone_e164: string | null;
+  email: string | null;
+  locale: string;
+  referral_code: string | null;
+  suppressed: boolean;
+  created_at: string;
+}
+
+export default function AdminCustomersPage() {
+  const { ready, authFetch, logout } = useStaffAuth();
+  const [customers, setCustomers] = useState<CustomerRow[]>([]);
+  const [q, setQ] = useState("");
+  const [marketingOnly, setMarketingOnly] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (q.trim()) params.set("q", q.trim());
+      if (marketingOnly) params.set("marketingOnly", "1");
+      const res = await authFetch(`/api/admin/customers?${params.toString()}`);
+      if (res.ok) {
+        const d = await res.json();
+        setCustomers(d.customers ?? []);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [authFetch, q, marketingOnly]);
+
+  useEffect(() => {
+    if (ready) void load();
+  }, [ready, load]);
+
+  async function downloadCsv() {
+    const res = await authFetch("/api/admin/customers?format=csv&marketingOnly=1");
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "customers-consented.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function deleteCustomer(id: string) {
+    if (!confirm("Anonymize and delete this customer's personal data?")) return;
+    const res = await authFetch(`/api/admin/customers?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (res.ok) void load();
+  }
+
+  if (!ready) return null;
+
+  return (
+    <main className="mx-auto max-w-5xl px-4 py-8">
+      <AdminHeader title="Customers" onLogout={logout} />
+
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card p-4 shadow-sm">
+        <div className="flex flex-1 flex-wrap items-center gap-3">
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search name, phone, or email…"
+            className="min-w-[220px] flex-1 rounded-lg border bg-background px-3 py-2 text-sm"
+          />
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={marketingOnly} onChange={(e) => setMarketingOnly(e.target.checked)} className="h-4 w-4" />
+            Marketing consented only
+          </label>
+          <Button variant="outline" onClick={load}>Search</Button>
+        </div>
+        <Button onClick={downloadCsv}>Export Consented CSV</Button>
+      </div>
+
+      {loading ? (
+        <p className="py-8 text-center text-muted-foreground">Loading customers…</p>
+      ) : customers.length === 0 ? (
+        <p className="py-12 text-center text-muted-foreground">No customers found.</p>
+      ) : (
+        <div className="overflow-x-auto rounded-2xl border bg-card shadow-sm">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b bg-muted/40 text-xs uppercase text-muted-foreground">
+              <tr>
+                <th className="px-4 py-3">Name</th>
+                <th className="px-4 py-3">Phone</th>
+                <th className="px-4 py-3">Email</th>
+                <th className="px-4 py-3">Locale</th>
+                <th className="px-4 py-3">Referral</th>
+                <th className="px-4 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {customers.map((c) => (
+                <tr key={c.id}>
+                  <td className="px-4 py-3 font-medium">
+                    {c.name ?? "—"}
+                    {c.suppressed ? <span className="ml-2 rounded bg-destructive/10 px-1.5 py-0.5 text-xs text-destructive">STOP</span> : null}
+                  </td>
+                  <td className="px-4 py-3 font-mono text-xs">{c.phone_e164 ?? "—"}</td>
+                  <td className="px-4 py-3 text-xs">{c.email ?? "—"}</td>
+                  <td className="px-4 py-3 text-xs uppercase">{c.locale}</td>
+                  <td className="px-4 py-3 font-mono text-xs">{c.referral_code ?? "—"}</td>
+                  <td className="px-4 py-3 text-right">
+                    <Button size="sm" variant="destructive" onClick={() => deleteCustomer(c.id)}>Anonymize</Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </main>
+  );
 }

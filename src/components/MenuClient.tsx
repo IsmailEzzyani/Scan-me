@@ -103,7 +103,16 @@ export function MenuClient() {
                         </div>
                         {i.photo_url ? <Image src={i.photo_url} alt="" width={64} height={64} loading="lazy" className="h-16 w-16 rounded-md object-cover" /> : null}
                       </div>
-                      {i.available ? <Button className="mt-2 w-full" onClick={() => add(i.id)}>{t("add")}</Button> : null}
+                      {i.available ? (() => {
+                        const qty = cart.find((l) => l.item_id === i.id)?.quantity ?? 0;
+                        return qty > 0 ? (
+                          <div className="mt-2 flex items-center justify-between gap-2">
+                            <Button type="button" variant="outline" size="sm" onClick={() => dec(i.id)}>−</Button>
+                            <span className="ltr-num text-sm font-semibold" dir="ltr">{qty}</span>
+                            <Button type="button" size="sm" onClick={() => add(i.id)}>+</Button>
+                          </div>
+                        ) : <Button className="mt-2 w-full" onClick={() => add(i.id)}>{t("add")}</Button>;
+                      })() : null}
                     </li>
                   ))}
                 </ul>

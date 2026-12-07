@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { adminClient } from "@/lib/db/supabase";
 import { requireStaff } from "@/lib/staff/auth";
 import { signTableToken } from "@/lib/domain/tableToken";
@@ -22,7 +24,15 @@ export async function GET(req: Request) {
   const { default: PDFDocument } = await import("pdfkit");
   const QRCode = await import("qrcode");
 
+  const arabicFontCandidates = [
+    path.join(process.cwd(), "public/fonts/NotoSansArabic-Regular.ttf"),
+    "/usr/share/fonts/noto/NotoSansArabic-Regular.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+  ];
+  const arabicFontPath = arabicFontCandidates.find((p) => existsSync(p)) ?? null;
+
   const doc = new PDFDocument({ size: "A4", margin: 48 });
+  if (arabicFontPath) doc.registerFont("ArabicFont", arabicFontPath);
   const chunks: Buffer[] = [];
   doc.on("data", (c: Buffer) => chunks.push(c));
   const done = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
@@ -39,16 +49,16 @@ export async function GET(req: Request) {
     for (const t of tables) {
       const x = 48 + col * cellW; const y = 48 + row * cellH;
       await drawQr(doc, QRCode, await tableUrl(t), x + cellW / 2 - 80, y + 10, 160, `Table ${t.number}`);
-      drawScanText(doc, x, y + 180, cellW);
+      drawScanText(doc, x, y + 180, cellW, !!arabicFontPath);
       col++; if (col === 2) { col = 0; row++; if (row === 2) { doc.addPage(); row = 0; } }
     }
   } else {
     for (let i = 0; i < tables.length; i++) {
       const t = tables[i]!;
       if (i > 0) doc.addPage();
-      doc.fontSize(24).text(`Table ${t.number}`, { align: "center" });
+      doc.font("Helvetica").fontSize(24).text(`Table ${t.number}`, { align: "center" });
       await drawQr(doc, QRCode, await tableUrl(t), doc.page.width / 2 - 110, 120, 220, "");
-      drawScanText(doc, 48, 380, doc.page.width - 96);
+      drawScanText(doc, 48, 380, doc.page.width - 96, !!arabicFontPath);
     }
   }
 
@@ -64,8 +74,9 @@ async function drawQr(doc: PDFKit.PDFDocument, QRCode: typeof import("qrcode"), 
   if (caption) doc.fontSize(14).text(caption, x, y + size + 4, { width: size, align: "center" });
 }
 
-function drawScanText(doc: PDFKit.PDFDocument, x: number, y: number, width: number): void {
-  doc.fontSize(14).text(SCAN_TEXT.en, x, y, { width, align: "center" });
+function drawScanText(doc: PDFKit.PDFDocument, x: number, y: number, width: number, hasArabicFont: boolean): void {
+  doc.font("Helvetica").fontSize(14).text(SCAN_TEXT.en, x, y, { width, align: "center" });
+  if (hasArabicFont) doc.font("ArabicFont");
   doc.fontSize(14).text(SCAN_TEXT.ar, x, y + 22, { width, align: "center" });
-  doc.fontSize(14).text(SCAN_TEXT.fr, x, y + 44, { width, align: "center" });
+  doc.font("Helvetica").fontSize(14).text(SCAN_TEXT.fr, x, y + 44, { width, align: "center" });
 }

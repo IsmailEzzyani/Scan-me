@@ -47,6 +47,9 @@ const EnvSchema = z.object({
   RESTAURANT_TIMEZONE: z.string().default("UTC"),
 
   JOB_SECRET: z.string().default("dev-job-secret-change-me"),
+
+  ENABLE_DEV_OUTBOX: z.coerce.boolean().default(false),
+  SHOW_DEMO_QR: z.coerce.boolean().default(true),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

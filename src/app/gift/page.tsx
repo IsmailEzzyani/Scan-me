@@ -41,6 +41,7 @@ export default function GiftPage() {
   const [sending, setSending] = useState(false);
   const [gift, setGift] = useState<null | { code: string; validFrom: string; validTo: string; walletUrl: string; offer: string; status: string }>(null);
   const [giftStatus, setGiftStatus] = useState<string>("issued");
+  const [devOutboxEnabled, setDevOutboxEnabled] = useState(false);
 
   function update<K extends keyof typeof form>(k: K, v: (typeof form)[K]) { setForm((f) => ({ ...f, [k]: v })); }
 
@@ -59,6 +60,7 @@ export default function GiftPage() {
     try {
       const res = await fetch("/api/gift/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId: session.sessionId, phone: form.phone }) });
       if (!res.ok) { setErrors({ phone: tc("error") }); return; }
+      fetch("/api/dev/outbox").then((r) => setDevOutboxEnabled(r.ok)).catch(() => {});
       setStep("otp");
     } catch { setErrors({ form: tc("error") }); } finally { setSending(false); }
   }
@@ -137,6 +139,11 @@ export default function GiftPage() {
             <Button type="button" variant="outline" className="flex-1" onClick={sendBySms}>{t("send_by_sms")}</Button>
             <Button type="button" variant="ghost" className="flex-1" onClick={() => setStep("form")}>{tc("back")}</Button>
           </div>
+          {devOutboxEnabled ? (
+            <p className="text-center text-xs text-muted-foreground">
+              Mock mode: <Link href="/dev/outbox" target="_blank" className="underline">view OTP in Dev Outbox</Link>
+            </p>
+          ) : null}
         </form>
       </AppShell>
     );

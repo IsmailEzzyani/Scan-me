@@ -9,11 +9,14 @@ import { env } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 
-async function loadTableQrs(): Promise<{ restaurantName: string; tables: TableQrEntry[] }> {
+async function loadTableQrs(): Promise<{ restaurantName: string; tables: TableQrEntry[]; showDemoQr: boolean }> {
   try {
     const e = env();
+    if (!e.SHOW_DEMO_QR) {
+      return { restaurantName: "TableGift", tables: [], showDemoQr: false };
+    }
     if (!e.SUPABASE_URL || !e.SUPABASE_SERVICE_ROLE_KEY) {
-      return { restaurantName: "TableGift", tables: [] };
+      return { restaurantName: "TableGift", tables: [], showDemoQr: true };
     }
     const db = adminClient();
     const { data: restaurant } = await db
@@ -23,7 +26,7 @@ async function loadTableQrs(): Promise<{ restaurantName: string; tables: TableQr
       .limit(1)
       .maybeSingle();
 
-    if (!restaurant) return { restaurantName: "TableGift", tables: [] };
+    if (!restaurant) return { restaurantName: "TableGift", tables: [], showDemoQr: true };
 
     const { data: rows } = await db
       .from("tables")
@@ -60,16 +63,16 @@ async function loadTableQrs(): Promise<{ restaurantName: string; tables: TableQr
       });
     }
 
-    return { restaurantName: restaurant.name, tables: entries };
+    return { restaurantName: restaurant.name, tables: entries, showDemoQr: true };
   } catch {
-    return { restaurantName: "TableGift", tables: [] };
+    return { restaurantName: "TableGift", tables: [], showDemoQr: true };
   }
 }
 
 export default async function Home() {
   const t = await getTranslations("home");
   const tc = await getTranslations("common");
-  const { restaurantName, tables } = await loadTableQrs();
+  const { restaurantName, tables, showDemoQr } = await loadTableQrs();
 
   return (
     <div className="min-h-dvh bg-[radial-gradient(ellipse_at_top,_rgba(234,88,12,0.09),_transparent_55%)]">
@@ -117,9 +120,18 @@ export default async function Home() {
             </div>
           </section>
 
-          <section className="lg:col-span-5">
-            <HomeQrShowcase tables={tables} />
-          </section>
+          {showDemoQr ? (
+            <section className="lg:col-span-5">
+              <HomeQrShowcase tables={tables} />
+            </section>
+          ) : (
+            <section className="lg:col-span-5">
+              <div className="rounded-2xl border bg-card p-6 text-center shadow-sm">
+                <h2 className="text-xl font-bold">{tc("scan_for_menu")}</h2>
+                <p className="mt-2 text-sm text-muted-foreground">{t("subtitle")}</p>
+              </div>
+            </section>
+          )}
         </div>
 
         <footer className="mt-12 flex flex-wrap items-center justify-between gap-4 border-t pt-6 text-sm text-muted-foreground">

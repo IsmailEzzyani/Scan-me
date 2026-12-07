@@ -26,6 +26,7 @@ last_daily_utc=""
 last_birthday_local=""
 
 while true; do
+  run_job "queue"
   run_job "dispatch-messages"
   run_job "order-escalation"
 

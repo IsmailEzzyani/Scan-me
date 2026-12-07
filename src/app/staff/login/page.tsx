@@ -28,7 +28,7 @@ export default function StaffLogin() {
         return;
       }
       sessionStorage.setItem("tg_staff", data.token);
-      if (data.staff?.role === "admin") {
+      if (data.principal?.role === "admin") {
         router.push("/admin");
       } else {
         router.push("/staff/board");
