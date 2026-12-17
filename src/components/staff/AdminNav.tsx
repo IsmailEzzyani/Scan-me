@@ -6,19 +6,30 @@ import { Button } from "@/components/ui/button";
 
 const LINKS = [
   ["Overview", "/admin"],
+  ["Orders", "/admin/orders"],
+  ["Alerts", "/admin/alerts"],
   ["Tables", "/admin/tables"],
   ["Menu", "/admin/menu"],
-  ["Customers", "/admin/customers"],
   ["Vouchers", "/admin/vouchers"],
+  ["Customers", "/admin/customers"],
   ["Referrals", "/admin/referrals"],
   ["Feedback", "/admin/feedback"],
   ["Messages", "/admin/messages"],
+  ["Staff", "/admin/staff"],
   ["Analytics", "/admin/analytics"],
   ["Settings", "/admin/settings"],
   ["Audit", "/admin/audit"],
 ];
 
-export function AdminHeader({ title, onLogout }: { title: string; onLogout?: () => void }) {
+export function AdminHeader({
+  title,
+  alertCount = 0,
+  onLogout,
+}: {
+  title: string;
+  alertCount?: number;
+  onLogout?: () => void;
+}) {
   const path = usePathname();
   return (
     <header className="mb-6 border-b pb-4">
@@ -30,6 +41,14 @@ export function AdminHeader({ title, onLogout }: { title: string; onLogout?: () 
           <h1 className="mt-0.5 text-2xl font-bold tracking-tight">{title}</h1>
         </div>
         <div className="flex items-center gap-2">
+          <Link
+            href="/admin/alerts"
+            className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
+              alertCount > 0 ? "border-destructive bg-destructive/10 text-destructive" : "bg-card hover:bg-secondary"
+            }`}
+          >
+            🔔 Alerts{alertCount > 0 ? ` (${alertCount})` : ""}
+          </Link>
           <Link href="/staff/board" className="rounded-lg border bg-card px-3 py-2 text-xs font-medium hover:bg-secondary">
             Staff Board
           </Link>

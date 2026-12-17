@@ -90,9 +90,13 @@ export async function verifyOtpCode(
   const result = verifyOtp(record, opts.code, pepper, new Date());
 
   if (!result.ok) {
-    // increment attempts on invalid (not on expired/consumed)
+    // atomic server-side attempt increment on invalid (not on expired/consumed)
     if (result.reason === "invalid" && rec) {
-      await db.from("otp_requests").update({ attempts: ((rec as OtpRecord).attempts ?? 0) + 1 }).eq("id", (rec as { id: string }).id);
+      const id = (rec as { id: string }).id;
+      const rpcRes = await db.rpc("increment_otp_attempts", { p_id: id });
+      if (rpcRes.error) {
+        await db.from("otp_requests").update({ attempts: ((rec as OtpRecord).attempts ?? 0) + 1 }).eq("id", id);
+      }
     }
     return { ok: false, error: result.reason };
   }

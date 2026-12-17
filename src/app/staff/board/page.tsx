@@ -1,55 +1,183 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { OrderCard, type BoardOrder } from "@/components/staff/OrderCard";
+import { StaffShell } from "@/components/staff/StaffShell";
+import { useStaffAuth } from "@/components/staff/useStaffAuth";
+import { Button } from "@/components/ui/button";
 
-type Filter = "all" | "new" | "acknowledged" | "preparing" | "served" | "cancelled";
+type Filter = "open" | "mine" | "all" | "escalated";
+const QUEUE_KEY = "tg_staff_ack_queue";
 
 export default function Board() {
-  const router = useRouter();
+  const { ready, authFetch } = useStaffAuth();
   const [orders, setOrders] = useState<BoardOrder[]>([]);
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>("open");
+  const [muted, setMuted] = useState(false);
+  const [offlineCount, setOfflineCount] = useState(0);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const seen = useRef<Set<string>>(new Set());
 
-  const token = () => (typeof sessionStorage !== "undefined" ? sessionStorage.getItem("tg_staff") ?? "" : "");
-
-  const beep = useCallback(() => {
+  const alertSoundAndVibrate = useCallback(() => {
+    if (muted) return;
     try {
+      navigator.vibrate?.([150, 80, 150]);
       const ctx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
-      const o = ctx.createOscillator(); const g = ctx.createGain();
-      o.connect(g); g.connect(ctx.destination); o.frequency.value = 880; g.gain.value = 0.1;
-      o.start(); o.stop(ctx.currentTime + 0.2);
-    } catch { /* */ }
-  }, []);
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.connect(g);
+      g.connect(ctx.destination);
+      o.frequency.value = 880;
+      g.gain.value = 0.1;
+      o.start();
+      o.stop(ctx.currentTime + 0.2);
+    } catch {
+      /* ignore audio errors */
+    }
+  }, [muted]);
+
+  const flushOfflineQueue = useCallback(async () => {
+    try {
+      const raw = localStorage.getItem(QUEUE_KEY);
+      const q = raw ? (JSON.parse(raw) as Array<{ id: string; status: string }>) : [];
+      if (q.length === 0) {
+        setOfflineCount(0);
+        return;
+      }
+      const remaining: Array<{ id: string; status: string }> = [];
+      for (const item of q) {
+        try {
+          const res = await authFetch(`/api/staff/orders/${item.id}/status`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status: item.status }),
+          });
+          if (!res.ok && res.status >= 500) remaining.push(item);
+        } catch {
+          remaining.push(item);
+        }
+      }
+      localStorage.setItem(QUEUE_KEY, JSON.stringify(remaining));
+      setOfflineCount(remaining.length);
+    } catch {
+      /* ignore */
+    }
+  }, [authFetch]);
 
   const load = useCallback(async () => {
-    const res = await fetch("/api/staff/orders", { headers: { Authorization: `Bearer ${token()}` } });
-    if (res.status === 401) { router.push("/staff/login"); return; }
-    const data = await res.json();
-    const list: BoardOrder[] = data.orders ?? [];
-    // new-order sound alert
-    for (const o of list) { if (!seen.current.has(o.id) && seen.current.size > 0) beep(); seen.current.add(o.id); }
-    setOrders(list);
-  }, [router, beep]);
+    if (!ready) return;
+    await flushOfflineQueue();
+    try {
+      const res = await authFetch("/api/staff/orders");
+      if (!res.ok) return;
+      const data = await res.json();
+      const list: BoardOrder[] = data.orders ?? [];
+      for (const o of list) {
+        if (!seen.current.has(o.id) && seen.current.size > 0) alertSoundAndVibrate();
+        seen.current.add(o.id);
+      }
+      setOrders(list);
+    } catch {
+      /* offline tolerance: keep existing list */
+    }
+  }, [ready, authFetch, alertSoundAndVibrate, flushOfflineQueue]);
 
-  // Supabase Realtime is the production path; we poll as a reliable backup. (spec section 10)
-  useEffect(() => { void load(); const iv = setInterval(load, 2500); return () => clearInterval(iv); }, [load]);
+  useEffect(() => {
+    if (!ready) return;
+    void load();
+    const iv = setInterval(load, 2500);
+    const tick = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => {
+      clearInterval(iv);
+      clearInterval(tick);
+    };
+  }, [ready, load]);
 
   async function onStatus(id: string, status: string) {
-    await fetch(`/api/staff/orders/${id}/status`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token()}` }, body: JSON.stringify({ status }) });
+    try {
+      const res = await authFetch(`/api/staff/orders/${id}/status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (!res.ok && res.status >= 500) throw new Error("server");
+    } catch {
+      const raw = localStorage.getItem(QUEUE_KEY);
+      const q = raw ? (JSON.parse(raw) as Array<{ id: string; status: string }>) : [];
+      q.push({ id, status });
+      localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
+      setOfflineCount(q.length);
+      setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status } : o)));
+      return;
+    }
     void load();
   }
 
-  const visible = orders.filter((o) => filter === "all" || o.status === filter);
+  if (!ready) return null;
+
+  let myId = "";
+  try {
+    myId = JSON.parse(sessionStorage.getItem("tg_staff_principal") ?? "{}").id ?? "";
+  } catch {
+    /* ignore */
+  }
+
+  const escalatedOrders = orders.filter((o) => {
+    const isRec = o.status === "received" || o.status === "new";
+    const sec = Math.floor((nowMs - new Date(o.submitted_at).getTime()) / 1000);
+    return o.needs_attention || (isRec && sec >= 90);
+  });
+
+  const visible = orders.filter((o) => {
+    if (filter === "open") return o.status !== "delivered" && o.status !== "cancelled";
+    if (filter === "mine") return o.assigned_to === myId;
+    if (filter === "escalated") return escalatedOrders.some((e) => e.id === o.id);
+    return true;
+  });
 
   return (
-    <main className="mx-auto max-w-2xl px-3 py-4">
-      <div className="mb-3 flex items-center justify-between"><h1 className="text-xl font-bold">Orders</h1><a href="/staff/redeem" className="rounded-md border px-3 py-2 text-sm">Redeem</a></div>
-      <div className="mb-3 flex flex-wrap gap-1">
-        {(["all", "new", "acknowledged", "preparing", "served", "cancelled"] as Filter[]).map((f) => <button key={f} onClick={() => setFilter(f)} className={`rounded-full border px-3 py-1 text-sm ${filter === f ? "bg-primary text-primary-foreground" : ""}`}>{f}</button>)}
+    <StaffShell>
+      {escalatedOrders.length > 0 ? (
+        <div className="sticky top-24 z-10 mb-3 rounded-xl bg-destructive px-4 py-3 text-sm font-bold text-destructive-foreground shadow-md">
+          ⚠ {escalatedOrders.length} order(s) need attention (&gt;90s unacknowledged)
+        </div>
+      ) : null}
+
+      {offlineCount > 0 ? (
+        <div className="mb-3 rounded-lg border bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+          Offline queue: {offlineCount} update(s) will sync automatically when online.
+        </div>
+      ) : null}
+
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-1.5">
+          {(["open", "mine", "escalated", "all"] as Filter[]).map((f) => (
+            <button
+              key={f}
+              type="button"
+              onClick={() => setFilter(f)}
+              className={`tap rounded-full border px-3.5 py-1.5 text-xs font-semibold capitalize ${
+                filter === f ? "border-primary bg-primary text-primary-foreground" : "bg-card"
+              }`}
+            >
+              {f}
+            </button>
+          ))}
+        </div>
+        <Button size="sm" variant="outline" onClick={() => setMuted((m) => !m)}>
+          {muted ? "Unmute" : "Mute"}
+        </Button>
       </div>
-      {visible.length === 0 ? <p className="py-12 text-center text-muted-foreground">No orders.</p> : <div className="flex flex-col gap-3">{visible.map((o) => <OrderCard key={o.id} order={o} onStatus={onStatus} />)}</div>}
-    </main>
+
+      {visible.length === 0 ? (
+        <p className="py-12 text-center text-muted-foreground">No orders in this view.</p>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {visible.map((o) => (
+            <OrderCard key={o.id} order={o} nowMs={nowMs} onStatus={onStatus} />
+          ))}
+        </div>
+      )}
+    </StaffShell>
   );
 }

@@ -10,6 +10,7 @@ export interface RedeemInput {
   redeemedBy: string; // staff user id
   billTotalMinor?: number | null;
   billRef?: string | null;
+  sessionId?: string | null;
   oneVoucherPerBill?: boolean;
   now?: Date;
 }
@@ -34,9 +35,18 @@ export async function redeemVoucher(db: SupabaseClient, input: RedeemInput): Pro
   const { data } = await db.from("vouchers").select("*").eq("code", code).maybeSingle();
   const voucher = (data as Voucher | null) ?? null;
 
-  // one voucher per bill: is this bill_ref already used for another redeemed voucher?
+  // one voucher per bill: check session_id or bill_ref already used for another redeemed voucher
   let billRefAlreadyUsed = false;
-  if (input.oneVoucherPerBill !== false && input.billRef) {
+  if (input.oneVoucherPerBill !== false && input.sessionId) {
+    const { data: sessionClash } = await db
+      .from("vouchers")
+      .select("id")
+      .eq("session_id", input.sessionId)
+      .eq("status", "redeemed")
+      .maybeSingle();
+    if (sessionClash) billRefAlreadyUsed = true;
+  }
+  if (!billRefAlreadyUsed && input.oneVoucherPerBill !== false && input.billRef) {
     const { data: clash } = await db
       .from("vouchers")
       .select("id")
@@ -52,7 +62,7 @@ export async function redeemVoucher(db: SupabaseClient, input: RedeemInput): Pro
     now,
     oneVoucherPerBill: input.oneVoucherPerBill !== false,
     billRefAlreadyUsed,
-    billRef: input.billRef ?? null,
+    billRef: input.billRef ?? input.sessionId ?? null,
   });
   if (!check.ok) {
     const error = check.error ?? "not_found";
@@ -68,13 +78,19 @@ export async function redeemVoucher(db: SupabaseClient, input: RedeemInput): Pro
       redeemed_by: input.redeemedBy,
       bill_total: input.billTotalMinor ?? null,
       bill_ref: input.billRef ?? null,
+      session_id: input.sessionId ?? null,
       updated_at: redeemedAt,
     })
     .eq("id", voucher!.id)
     .eq("status", voucher!.status) // optimistic concurrency
     .select("*")
     .maybeSingle();
-  if (updErr) return { ok: false, error: "not_found", message_key: ERROR_MESSAGE_KEYS.not_found };
+  if (updErr) {
+    if ((updErr as { code?: string }).code === "23505") {
+      return { ok: false, error: "one_per_bill_conflict", message_key: ERROR_MESSAGE_KEYS.one_per_bill_conflict };
+    }
+    return { ok: false, error: "not_found", message_key: ERROR_MESSAGE_KEYS.not_found };
+  }
   if (!updated) return { ok: false, error: "already_redeemed", message_key: ERROR_MESSAGE_KEYS.already_redeemed };
 
   // audit

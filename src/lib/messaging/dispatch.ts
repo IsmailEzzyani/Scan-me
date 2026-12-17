@@ -23,6 +23,7 @@ interface CustomerLite {
   phone_e164: string | null;
   email: string | null;
   locale: string;
+  timezone: string | null;
   suppressed: boolean;
   number_on_whatsapp: boolean;
 }
@@ -69,6 +70,10 @@ type OneResult = "sent" | "rescheduled" | "suppressed" | "held" | "failed";
 async function dispatchOne(deps: DispatchDeps, msg: ScheduledMessage, now: Date): Promise<OneResult> {
   const { db } = deps;
   const restaurant = await loadRestaurantLite(db, msg.restaurant_id);
+  if (restaurant.sendingPaused) {
+    await db.from("scheduled_messages").update({ status: "held", updated_at: now.toISOString() }).eq("id", msg.id);
+    return "held";
+  }
   const customer = await loadCustomerLite(db, msg.customer_id);
   if (!customer) {
     await markStatus(db, msg.id, "suppressed", now);
@@ -94,7 +99,7 @@ async function dispatchOne(deps: DispatchDeps, msg: ScheduledMessage, now: Date)
     customerSuppressed: customer.suppressed,
     marketingConsentChannel: msg.channel === "email" ? "email" : msg.channel,
     now,
-    timeZone: restaurant.timezone,
+    timeZone: customer.timezone || restaurant.timezone,
     quietHours: restaurant.quietHours,
     marketingSentLast30Days: counts.last30,
     maxMarketingPer30Days: restaurant.maxPer30,
@@ -118,11 +123,33 @@ async function dispatchOne(deps: DispatchDeps, msg: ScheduledMessage, now: Date)
     return "suppressed";
   }
 
-  // send
+  // send (atomic claim + idempotency guard against concurrent/retried runs)
+  const idem = msg.idempotency_key;
+  const { data: claimed } = await db
+    .from("scheduled_messages")
+    .update({ status: "queued", updated_at: now.toISOString() })
+    .eq("id", msg.id)
+    .eq("status", "scheduled")
+    .select("id")
+    .maybeSingle();
+  if (!claimed) return "suppressed";
+
+  if (idem) {
+    const { data: alreadySent } = await db
+      .from("message_log")
+      .select("id")
+      .eq("idempotency_key", idem)
+      .in("status", ["sent", "delivered", "read"])
+      .maybeSingle();
+    if (alreadySent) {
+      await markStatus(db, msg.id, "sent", now);
+      return "suppressed";
+    }
+  }
+
   const channel = decision.channel;
   const params = orderedParams(msg.template_key, msg.params);
   const body = renderTemplate(msg.template_key, localeOf(customer.locale), params);
-  const idem = msg.idempotency_key;
 
   // log attempt
   const logId = await insertMessageLog(db, {
@@ -199,7 +226,7 @@ async function markStatus(db: SupabaseClient, id: string, status: MessageStatus_
 type MessageStatus_ = "scheduled" | "sent" | "failed" | "suppressed" | "held";
 
 async function loadCustomerLite(db: SupabaseClient, customerId: string): Promise<CustomerLite | null> {
-  const { data } = await db.from("customers").select("id,phone_e164,email,locale,suppressed,number_on_whatsapp").eq("id", customerId).maybeSingle();
+  const { data } = await db.from("customers").select("id,phone_e164,email,locale,timezone,suppressed,number_on_whatsapp").eq("id", customerId).maybeSingle();
   return (data as CustomerLite | null) ?? null;
 }
 
@@ -209,6 +236,7 @@ interface RestaurantLite {
   quietHours: { start: string; end: string };
   maxPer30: number;
   monthlyBudget: number;
+  sendingPaused: boolean;
 }
 async function loadRestaurantLite(db: SupabaseClient, restaurantId: string): Promise<RestaurantLite> {
   const { data } = await db.from("restaurants").select("id,timezone,config").eq("id", restaurantId).maybeSingle();
@@ -220,6 +248,7 @@ async function loadRestaurantLite(db: SupabaseClient, restaurantId: string): Pro
     quietHours: { start: qh.start ?? "09:00", end: qh.end ?? "21:00" },
     maxPer30: Number(cfg.max_marketing_messages_per_customer_per_30_days ?? 4),
     monthlyBudget: Number(cfg.monthly_marketing_message_budget ?? 0),
+    sendingPaused: Boolean(cfg.sending_paused),
   };
 }
 

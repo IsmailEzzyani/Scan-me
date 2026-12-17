@@ -16,9 +16,18 @@ interface CustomerRow {
   created_at: string;
 }
 
+interface DataRequestRow {
+  id: string;
+  kind: "export" | "delete";
+  status: string;
+  created_at: string;
+  customers?: { name?: string | null; phone_e164?: string | null } | null;
+}
+
 export default function AdminCustomersPage() {
   const { ready, authFetch, logout } = useStaffAuth();
   const [customers, setCustomers] = useState<CustomerRow[]>([]);
+  const [requests, setRequests] = useState<DataRequestRow[]>([]);
   const [q, setQ] = useState("");
   const [marketingOnly, setMarketingOnly] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -29,10 +38,17 @@ export default function AdminCustomersPage() {
       const params = new URLSearchParams();
       if (q.trim()) params.set("q", q.trim());
       if (marketingOnly) params.set("marketingOnly", "1");
-      const res = await authFetch(`/api/admin/customers?${params.toString()}`);
-      if (res.ok) {
-        const d = await res.json();
+      const [cRes, rRes] = await Promise.all([
+        authFetch(`/api/admin/customers?${params.toString()}`),
+        authFetch("/api/admin/data-requests"),
+      ]);
+      if (cRes.ok) {
+        const d = await cRes.json();
         setCustomers(d.customers ?? []);
+      }
+      if (rRes.ok) {
+        const rd = await rRes.json();
+        setRequests(rd.requests ?? []);
       }
     } finally {
       setLoading(false);
@@ -61,11 +77,39 @@ export default function AdminCustomersPage() {
     if (res.ok) void load();
   }
 
+  async function resolveReq(id: string, action: "complete" | "reject") {
+    await authFetch("/api/admin/data-requests", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, action }),
+    });
+    void load();
+  }
+
   if (!ready) return null;
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-8">
-      <AdminHeader title="Customers" onLogout={logout} />
+      <AdminHeader title="Customers & GDPR Requests" onLogout={logout} />
+
+      {requests.filter((r) => r.status === "pending").length > 0 ? (
+        <section className="mb-6 rounded-2xl border border-amber-300 bg-amber-50/60 p-4 shadow-sm">
+          <h2 className="mb-2 text-sm font-bold">Pending GDPR Data Requests</h2>
+          <div className="space-y-2">
+            {requests.filter((r) => r.status === "pending").map((r) => (
+              <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-3 text-xs">
+                <div>
+                  <span className="font-bold uppercase">{r.kind}</span> · {r.customers?.name ?? "Guest"} ({r.customers?.phone_e164 ?? "—"})
+                </div>
+                <div className="flex gap-2">
+                  <Button size="sm" onClick={() => resolveReq(r.id, "complete")}>Approve &amp; Execute</Button>
+                  <Button size="sm" variant="outline" onClick={() => resolveReq(r.id, "reject")}>Reject</Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card p-4 shadow-sm">
         <div className="flex flex-1 flex-wrap items-center gap-3">

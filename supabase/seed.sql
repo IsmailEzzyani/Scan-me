@@ -51,8 +51,8 @@ insert into public.order_counters (restaurant_id, last_number) values ('00000000
 
 -- staff
 insert into public.staff_users (restaurant_id, role, name, pin_hash, pin_salt, active) values
-  ('00000000-0000-0000-0000-000000000001','staff','Staff', encode(digest('staffsalt' || ':' || '1234','sha256'),'hex'), 'staffsalt', true),
-  ('00000000-0000-0000-0000-000000000001','admin','Admin', encode(digest('adminsalt' || ':' || 'admin1234','sha256'),'hex'), 'adminsalt', true)
+  ('00000000-0000-0000-0000-000000000001','waiter','Staff', encode(digest('staffsalt' || ':' || '1234','sha256'),'hex'), 'staffsalt', true),
+  ('00000000-0000-0000-0000-000000000001','owner','Admin', encode(digest('adminsalt' || ':' || 'admin1234','sha256'),'hex'), 'adminsalt', true)
 on conflict do nothing;
 
 -- menu categories

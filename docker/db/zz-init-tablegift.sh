@@ -14,6 +14,8 @@ PGOPTIONS="-c search_path=public,extensions" psql -v ON_ERROR_STOP=1 --username 
   -f /opt/supabase-init/migrations/0001_init.sql \
   -f /opt/supabase-init/migrations/0002_rls.sql \
   -f /opt/supabase-init/migrations/0004_job_queue.sql \
+  -f /opt/supabase-init/migrations/0005_hardening.sql \
+  -f /opt/supabase-init/migrations/0006_phase0_foundation.sql \
   -f /opt/supabase-init/seed.sql
 
 psql -v ON_ERROR_STOP=1 --username supabase_admin --dbname "$POSTGRES_DB" <<SQL

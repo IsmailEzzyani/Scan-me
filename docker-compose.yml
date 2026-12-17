@@ -133,6 +133,7 @@ services:
       RESTAURANT_TIMEZONE: ${RESTAURANT_TIMEZONE:-America/New_York}
       ENABLE_DEV_OUTBOX: ${ENABLE_DEV_OUTBOX:-true}
       SHOW_DEMO_QR: ${SHOW_DEMO_QR:-true}
+      ALLOW_DEMO_CREDENTIALS: ${ALLOW_DEMO_CREDENTIALS:-true}
 
   jobs:
     image: tablegift:latest

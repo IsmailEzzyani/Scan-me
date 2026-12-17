@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { adminClient } from "@/lib/db/supabase";
-import { loginWithPin, signStaffToken } from "@/lib/staff/auth";
+import { loginWithPin, signStaffToken, STAFF_COOKIE_NAME } from "@/lib/staff/auth";
 import { json, badRequest, zodError, serverError } from "@/lib/http";
 import { rateLimiter } from "@/lib/providers";
 
@@ -17,9 +17,29 @@ export async function POST(req: Request) {
     const rl = rateLimiter();
     const ok = await rl.limit(`staff-login:${body.name}`, 5, 300);
     if (!ok.success) return json({ error: "rate_limited" }, 429);
-    const principal = await loginWithPin(adminClient(), body.name, body.pin);
+    const db = adminClient();
+    const principal = await loginWithPin(db, body.name, body.pin);
     if (!principal) return json({ error: "invalid_credentials" }, 401);
-    return json({ token: signStaffToken(principal), principal });
+
+    const token = signStaffToken(principal);
+    await db.from("audit_log").insert({
+      restaurant_id: principal.restaurant_id,
+      actor: principal.id,
+      action: "staff.login",
+      entity: "staff_users",
+      entity_id: principal.id,
+      diff: { role: principal.role },
+    });
+
+    const res = json({ token, principal });
+    res.cookies.set(STAFF_COOKIE_NAME, token, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 60 * 60 * 12,
+    });
+    return res;
   } catch {
     return serverError();
   }

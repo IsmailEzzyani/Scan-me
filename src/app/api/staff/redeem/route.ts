@@ -1,21 +1,25 @@
 import { z } from "zod";
 import { adminClient } from "@/lib/db/supabase";
-import { requireStaff } from "@/lib/staff/auth";
+import { requirePermission } from "@/lib/staff/auth";
 import { redeemVoucher } from "@/lib/vouchers/redeem";
-import { json, badRequest, unauthorized, serverError, zodError } from "@/lib/http";
+import { json, badRequest, unauthorized, forbidden, serverError, zodError } from "@/lib/http";
 import { resolveConfig } from "@/lib/domain/config";
+import { emitAlert } from "@/lib/alerts";
 
 const Body = z.object({
   code: z.string().min(1).max(64),
   billTotalMinor: z.number().int().min(0).optional(),
   billRef: z.string().max(100).optional(),
+  sessionId: z.string().uuid().optional(),
 });
 
-// Staff-only redemption. (spec section 6 + 13 + hard rule: redemption staff only)
+// Staff-only redemption.
 export async function POST(req: Request) {
   const db = adminClient();
-  const staff = await requireStaff(req, db, "staff");
-  if (!staff) return unauthorized();
+  const auth = await requirePermission(req, db, "vouchers:redeem");
+  if (!auth.ok) return auth.status === 401 ? unauthorized() : forbidden();
+  const staff = auth.principal;
+
   let body: z.infer<typeof Body>;
   try {
     body = Body.parse(await req.json());
@@ -31,20 +35,25 @@ export async function POST(req: Request) {
       redeemedBy: staff.id,
       billTotalMinor: body.billTotalMinor ?? null,
       billRef: body.billRef ?? null,
+      sessionId: body.sessionId ?? null,
       oneVoucherPerBill: cfg.one_voucher_per_bill,
     });
-    if (!result.ok) return json({ ok: false, error: result.error, message_key: result.message_key }, 400);
+    if (!result.ok) {
+      await emitAlert(db, staff.restaurant_id, "redemption_failure_spike", { error: result.error, staff_id: staff.id });
+      return json({ ok: false, error: result.error, message_key: result.message_key }, 400);
+    }
     return json({ ok: true, voucher: result.voucher });
   } catch {
     return serverError();
   }
 }
 
-// Preview a code without redeeming: screen shows customer first name, offer, validity, rules. (spec section 6)
+// Preview a code without redeeming: screen shows customer first name, offer, validity, rules.
 export async function GET(req: Request) {
   const db = adminClient();
-  const staff = await requireStaff(req, db, "staff");
-  if (!staff) return unauthorized();
+  const auth = await requirePermission(req, db, "vouchers:redeem");
+  if (!auth.ok) return auth.status === 401 ? unauthorized() : forbidden();
+
   const code = new URL(req.url).searchParams.get("code") ?? "";
   if (!code) return badRequest("code_required");
   try {

@@ -20,10 +20,11 @@ export interface ClaimInput {
   verifiedPhoneToken: string;
   name: string;
   phoneRaw: string;
-  emailRaw: string;
+  emailRaw?: string | null;
   defaultCountry?: string;
-  birthdayDay: number; // 1-31
-  birthdayMonth: number; // 1-12
+  birthdayDay?: number | null; // 1-31 (optional)
+  birthdayMonth?: number | null; // 1-12 (optional)
+  birthdayOptIn?: boolean;
   locale: string;
   acceptTerms: boolean; // required service consent
   marketingConsent: boolean; // optional, unticked
@@ -48,22 +49,28 @@ export async function claimCustomer(db: SupabaseClient, input: ClaimInput): Prom
   const proof = verifyVerifiedPhone(input.verifiedPhoneToken, env().SESSION_SECRET);
   if (!proof.ok || proof.restaurant_id !== input.restaurantId) return { ok: false, error: "phone_not_verified" };
 
-  const phone = normalizePhone(input.phoneRaw, (input.defaultCountry ?? "US") as never);
-  const email = normalizeEmail(input.emailRaw);
+  const phone = normalizePhone(input.phoneRaw, (input.defaultCountry ?? "MA") as never);
+  const email = input.emailRaw?.trim() ? normalizeEmail(input.emailRaw) : null;
   if (!phone) return { ok: false, error: "invalid_phone" };
   if (phone.e164 !== proof.phone_e164) return { ok: false, error: "phone_not_verified" };
-  if (!email) return { ok: false, error: "invalid_email" };
-  if (!Number.isInteger(input.birthdayDay) || input.birthdayDay < 1 || input.birthdayDay > 31) return { ok: false, error: "invalid_birthday" };
-  if (!Number.isInteger(input.birthdayMonth) || input.birthdayMonth < 1 || input.birthdayMonth > 12) return { ok: false, error: "invalid_birthday" };
+  if (input.emailRaw?.trim() && !email) return { ok: false, error: "invalid_email" };
+
+  const hasBirthday = input.birthdayOptIn !== false && input.birthdayDay != null && input.birthdayMonth != null;
+  if (hasBirthday) {
+    if (!Number.isInteger(input.birthdayDay) || input.birthdayDay! < 1 || input.birthdayDay! > 31) return { ok: false, error: "invalid_birthday" };
+    if (!Number.isInteger(input.birthdayMonth) || input.birthdayMonth! < 1 || input.birthdayMonth! > 12) return { ok: false, error: "invalid_birthday" };
+  }
 
   const { data: restaurant } = await db.from("restaurants").select("*").eq("id", input.restaurantId).maybeSingle();
   if (!restaurant) return { ok: false, error: "no_restaurant" };
   const cfg = resolveConfig(restaurant.config);
   const tz = restaurant.timezone ?? "UTC";
 
-  // duplicate detection by normalized phone OR email
+  // duplicate detection by normalized phone OR email (when provided)
   const { data: existingByPhone } = await db.from("customers").select("*").eq("restaurant_id", input.restaurantId).eq("phone_e164", phone.e164).is("deleted_at", null).maybeSingle();
-  const { data: existingByEmail } = await db.from("customers").select("*").eq("restaurant_id", input.restaurantId).eq("email", email).is("deleted_at", null).maybeSingle();
+  const existingByEmail = email
+    ? (await db.from("customers").select("*").eq("restaurant_id", input.restaurantId).eq("email", email).is("deleted_at", null).maybeSingle()).data
+    : null;
   const existing = existingByPhone ?? existingByEmail ?? null;
   const friendIsNewCustomer = !existing;
 
@@ -90,9 +97,13 @@ export async function claimCustomer(db: SupabaseClient, input: ClaimInput): Prom
         name: input.name,
         phone_e164: phone.e164,
         email,
-        birthday_day: input.birthdayDay, // day + month ONLY (hard rule 10)
-        birthday_month: input.birthdayMonth,
+        birthday_day: hasBirthday ? input.birthdayDay : null,
+        birthday_month: hasBirthday ? input.birthdayMonth : null,
+        birth_day: hasBirthday ? input.birthdayDay : null,
+        birth_month: hasBirthday ? input.birthdayMonth : null,
+        birthday_opt_in: hasBirthday,
         locale: input.locale,
+        timezone: tz,
         phone_verified_at: now.toISOString(),
         referral_code: referralCode,
         last_activity_at: now.toISOString(),
@@ -116,7 +127,7 @@ export async function claimCustomer(db: SupabaseClient, input: ClaimInput): Prom
       referrerCode: input.referralCode,
       friendId: customerId,
       friendPhoneE164: phone.e164,
-      friendEmail: email,
+      friendEmail: email ?? "",
       friendIsNewCustomer,
       deviceFingerprint: input.deviceFingerprint ?? null,
       ipHash: input.ipHash ?? null,
@@ -138,7 +149,7 @@ export async function claimCustomer(db: SupabaseClient, input: ClaimInput): Prom
     return { ok: true, customerId, voucher: null, existing: !!existing, giftStatus: "already_consumed", walletUrl };
   }
 
-  const voucher = await issueWelcomeGift(db, { restaurantId: input.restaurantId, customerId, restaurantName: restaurant.name, tz, validityDays: cfg.gift_validity_days, redeemableDelayDays: cfg.gift_redeemable_from_delay_days, requiresMainCourse: cfg.gift_requires_main_course, offerName: cfg.gift_offer_name, reminderDays: cfg.gift_reminder_days_after_issue, marketingConsent: input.marketingConsent, firstName: firstName(input.name), email, phoneE164: phone.e164, locale: input.locale, walletUrl, now, referralCode });
+  const voucher = await issueWelcomeGift(db, { restaurantId: input.restaurantId, customerId, restaurantName: restaurant.name, tz, validityDays: cfg.gift_validity_days, redeemableDelayDays: cfg.gift_redeemable_from_delay_days, requiresMainCourse: cfg.gift_requires_main_course, offerName: cfg.gift_offer_name, reminderDays: cfg.gift_reminder_days_after_issue, marketingConsent: input.marketingConsent, firstName: firstName(input.name), email: email ?? "", phoneE164: phone.e164, locale: input.locale, walletUrl, now, referralCode });
   return { ok: true, customerId, voucher, existing: !!existing, giftStatus: "issued", walletUrl };
 }
 
@@ -152,7 +163,7 @@ async function issueWelcomeGift(
     return !!data;
   });
 
-  const { data: voucher } = await db
+  const { data: voucher, error: insErr } = await db
     .from("vouchers")
     .insert({
       restaurant_id: o.restaurantId,
@@ -171,6 +182,17 @@ async function issueWelcomeGift(
     .select("*")
     .maybeSingle();
 
+  if (insErr && (insErr as { code?: string }).code === "23505") {
+    const { data: raceWinner } = await db
+      .from("vouchers")
+      .select("*")
+      .eq("customer_id", o.customerId)
+      .eq("type", "welcome_gift")
+      .in("status", ["scheduled", "active"])
+      .maybeSingle();
+    return (raceWinner as Voucher | null) ?? null;
+  }
+
   if (!voucher) return null;
 
   await db.from("audit_log").insert({ restaurant_id: o.restaurantId, actor: "system", action: "voucher.create", entity: "vouchers", entity_id: voucher.id, diff: { type: "welcome_gift" } });
@@ -185,11 +207,13 @@ async function issueWelcomeGift(
   await whatsappProvider().sendTemplate({ to: o.phoneE164, template_key: "gift_code_delivery", language: locale, category: "utility", params: waParams });
   await db.from("message_log").insert({ restaurant_id: o.restaurantId, customer_id: o.customerId, provider: whatsappProvider().name, template_key: "gift_code_delivery", category: "utility", status: "sent", cost_category: "utility", created_at: o.now.toISOString() });
 
-  // email delivery of gift code (transactional) — BACKGROUND QUEUE (slow job) + local drain. (queue)
-  const emailBody = renderTemplate("gift_code_delivery", locale, waParams);
-  const { enqueueEmail, drainLocal } = await import("@/lib/jobs/emailQueue");
-  await enqueueEmail(db, { restaurantId: o.restaurantId, to: o.email, subject: `${o.offerName} — your code ${code}`, html: `<p>${escapeHtml(emailBody)}</p>`, text: emailBody, idempotencyKey: `gift_email:${voucher.id}` });
-  await drainLocal(db);
+  // email delivery of gift code (only if guest provided email)
+  if (o.email) {
+    const emailBody = renderTemplate("gift_code_delivery", locale, waParams);
+    const { enqueueEmail, drainLocal } = await import("@/lib/jobs/emailQueue");
+    await enqueueEmail(db, { restaurantId: o.restaurantId, to: o.email, subject: `${o.offerName} — your code ${code}`, html: `<p>${escapeHtml(emailBody)}</p>`, text: emailBody, idempotencyKey: `gift_email:${voucher.id}` });
+    await drainLocal(db);
+  }
 
   // marketing gift reminders at D+5/D+12 — only if marketing consent; guards re-applied at send time
   if (o.marketingConsent) {

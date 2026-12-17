@@ -15,20 +15,24 @@ export async function runDailyBirthday(now = new Date()) {
   for (const r of restaurants ?? []) {
     const cfg = resolveConfig(r.config);
     if (!cfg.birthday_enabled) continue;
-    const tz = r.timezone ?? "UTC";
-    const year = birthdayCalendarYear(now, tz);
+    const restaurantTz = r.timezone ?? "UTC";
 
-    // customers with a birthday set
+    // customers with a birthday set (opt-in)
     const { data: customers } = await db
       .from("customers")
       .select("*")
       .eq("restaurant_id", r.id)
-      .not("birthday_day", "is", null)
-      .not("birthday_month", "is", null)
       .is("deleted_at", null);
 
     for (const c of customers ?? []) {
-      const b: Birthday = { day: c.birthday_day, month: c.birthday_month };
+      const bDay = (c as { birth_day?: number | null }).birth_day ?? c.birthday_day;
+      const bMonth = (c as { birth_month?: number | null }).birth_month ?? c.birthday_month;
+      const optIn = (c as { birthday_opt_in?: boolean | null }).birthday_opt_in;
+      if (!bDay || !bMonth || optIn === false) continue;
+
+      const tz = (c as { timezone?: string | null }).timezone || restaurantTz;
+      const year = birthdayCalendarYear(now, tz);
+      const b: Birthday = { day: bDay, month: bMonth };
       const bdayStart = nextBirthday(b, now, tz);
       const issuanceDay = localMidnightOffset(bdayStart, tz, -cfg.birthday_lead_days);
       // is today the issuance day (local)?

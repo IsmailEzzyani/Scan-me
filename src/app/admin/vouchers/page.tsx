@@ -17,17 +17,23 @@ interface VoucherRow {
   redeemed_at: string | null;
 }
 
+const STATUSES = ["all", "scheduled", "active", "redeemed", "expired", "void"];
+
 export default function AdminVouchersPage() {
   const { ready, authFetch, logout } = useStaffAuth();
   const [vouchers, setVouchers] = useState<VoucherRow[]>([]);
   const [code, setCode] = useState("");
+  const [status, setStatus] = useState("all");
+  const [msg, setMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const qs = code.trim() ? `?code=${encodeURIComponent(code.trim())}` : "";
-      const res = await authFetch(`/api/admin/vouchers${qs}`);
+      const p = new URLSearchParams();
+      if (code.trim()) p.set("code", code.trim());
+      if (status !== "all") p.set("status", status);
+      const res = await authFetch(`/api/admin/vouchers?${p.toString()}`);
       if (res.ok) {
         const d = await res.json();
         setVouchers(d.vouchers ?? []);
@@ -35,7 +41,7 @@ export default function AdminVouchersPage() {
     } finally {
       setLoading(false);
     }
-  }, [authFetch, code]);
+  }, [authFetch, code, status]);
 
   useEffect(() => {
     if (ready) void load();
@@ -46,9 +52,33 @@ export default function AdminVouchersPage() {
     const res = await authFetch("/api/admin/vouchers", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, reason }),
+      body: JSON.stringify({ id, action: "void", reason }),
     });
     if (res.ok) void load();
+  }
+
+  async function extendVoucher(id: string) {
+    const days = Number(prompt("Extend by how many days?", "7") ?? "7");
+    if (!days || days < 1) return;
+    const res = await authFetch("/api/admin/vouchers", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, action: "extend", extendDays: days }),
+    });
+    if (res.ok) void load();
+  }
+
+  async function bulkExpire() {
+    const res = await authFetch("/api/admin/vouchers", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "bulk_expire" }),
+    });
+    if (res.ok) {
+      const d = await res.json();
+      setMsg(`Expired ${d.expired ?? 0} overdue vouchers.`);
+      void load();
+    }
   }
 
   if (!ready) return null;
@@ -56,6 +86,24 @@ export default function AdminVouchersPage() {
   return (
     <main className="mx-auto max-w-5xl px-4 py-8">
       <AdminHeader title="Vouchers" onLogout={logout} />
+
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-1.5">
+          {STATUSES.map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setStatus(s)}
+              className={`rounded-full border px-3 py-1 text-xs font-medium capitalize ${status === s ? "border-primary bg-primary text-primary-foreground" : "bg-card"}`}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+        <Button size="sm" variant="outline" onClick={bulkExpire}>Run Bulk Expire</Button>
+      </div>
+
+      {msg ? <p className="mb-3 text-xs font-medium text-primary">{msg}</p> : null}
 
       <form
         onSubmit={(e) => { e.preventDefault(); void load(); }}
@@ -103,7 +151,10 @@ export default function AdminVouchersPage() {
                   </td>
                   <td className="px-4 py-3 text-right">
                     {v.status !== "redeemed" && v.status !== "void" ? (
-                      <Button size="sm" variant="destructive" onClick={() => voidVoucher(v.id)}>Void</Button>
+                      <div className="flex justify-end gap-1.5">
+                        <Button size="sm" variant="outline" onClick={() => extendVoucher(v.id)}>Extend</Button>
+                        <Button size="sm" variant="destructive" onClick={() => voidVoucher(v.id)}>Void</Button>
+                      </div>
                     ) : null}
                   </td>
                 </tr>

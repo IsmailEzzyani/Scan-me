@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { StaffShell } from "@/components/staff/StaffShell";
 import { useStaffAuth } from "@/components/staff/useStaffAuth";
 
 const ERROR_KEYS: Record<string, string> = {
@@ -10,7 +11,7 @@ const ERROR_KEYS: Record<string, string> = {
   void: "This code is no longer valid.",
   already_redeemed: "Already redeemed.",
   expired: "Expired.",
-  not_yet_valid: "Not valid yet.",
+  not_yet_valid: "Not valid yet (usable starting tomorrow).",
   wrong_restaurant: "Wrong restaurant.",
   one_per_bill_conflict: "Only one voucher per bill.",
 };
@@ -20,9 +21,11 @@ interface BarcodeDetectorLike {
 }
 
 export default function Redeem() {
+  const router = useRouter();
   const { ready, authFetch } = useStaffAuth();
   const [code, setCode] = useState("");
   const [preview, setPreview] = useState<null | Record<string, unknown>>(null);
+  const [onePerBillConfirmed, setOnePerBillConfirmed] = useState(false);
   const [billTotal, setBillTotal] = useState("");
   const [billRef, setBillRef] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -46,6 +49,7 @@ export default function Redeem() {
     if (!target) return;
     setMessage(null);
     setPreview(null);
+    setOnePerBillConfirmed(false);
     const res = await authFetch(`/api/staff/redeem?code=${encodeURIComponent(target)}`);
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok) {
@@ -54,6 +58,17 @@ export default function Redeem() {
     }
     setPreview(data.preview);
   }
+
+  // Instant lookup when full code format is entered
+  useEffect(() => {
+    const trimmed = code.trim();
+    if (/^[A-Z]{3,5}-[A-Z0-9]{4}-[A-Z0-9]{3,}$/.test(trimmed)) {
+      const t = setTimeout(() => void lookup(trimmed), 250);
+      return () => clearTimeout(t);
+    }
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [code]);
 
   async function startCamera() {
     setMessage(null);
@@ -99,6 +114,10 @@ export default function Redeem() {
   }
 
   async function redeem() {
+    if (!onePerBillConfirmed) {
+      setMessage("Please confirm one voucher per bill before redeeming.");
+      return;
+    }
     setMessage(null);
     const res = await authFetch("/api/staff/redeem", {
       method: "POST",
@@ -114,32 +133,27 @@ export default function Redeem() {
       setMessage(ERROR_KEYS[data.error] ?? "Error");
       return;
     }
-    setMessage("Redeemed ✓");
+    setMessage("Redeemed ✓ Returning to board…");
     setPreview(null);
     setCode("");
+    setTimeout(() => router.push("/staff/board"), 3000);
   }
 
   if (!ready) return null;
 
   return (
-    <main className="mx-auto max-w-md px-4 py-6">
-      <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-xl font-bold">Redeem voucher</h1>
-        <Link href="/staff/board" className="text-sm font-medium text-primary hover:underline">
-          ← Orders Board
-        </Link>
-      </div>
-
-      <div className="flex gap-2">
+    <StaffShell title="Redeem Voucher">
+      <form onSubmit={(e) => { e.preventDefault(); void lookup(); }} className="flex gap-2">
         <input
+          autoFocus
           value={code}
           onChange={(e) => setCode(e.target.value.toUpperCase())}
           placeholder="GIFT-XXXX-XXX or scan QR"
-          className="ltr-num flex-1 rounded-md border bg-card px-3 py-3"
+          className="ltr-num flex-1 rounded-xl border bg-card px-3 py-3 text-lg font-mono"
           dir="ltr"
         />
-        <Button onClick={() => lookup()}>Check</Button>
-      </div>
+        <Button type="submit" size="lg">Check</Button>
+      </form>
 
       <div className="mt-2 flex items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">One voucher per bill.</p>
@@ -157,30 +171,40 @@ export default function Redeem() {
       ) : null}
 
       {message ? (
-        <p role="alert" className={`mt-3 rounded-md p-3 text-sm ${message.startsWith("Redeemed") ? "bg-accent" : "bg-destructive/10 text-destructive"}`}>
+        <p role="alert" className={`mt-3 rounded-xl p-3 text-sm font-semibold ${message.startsWith("Redeemed") ? "bg-emerald-100 text-emerald-900" : "bg-destructive/10 text-destructive"}`}>
           {message}
         </p>
       ) : null}
 
       {preview ? (
-        <div className="mt-4 rounded-xl border bg-card p-4 shadow-sm">
-          <p><span className="text-muted-foreground">Customer:</span> {String(preview.customer_first_name ?? "")}</p>
-          <p><span className="text-muted-foreground">Offer:</span> {String(preview.offer)} · {String(preview.benefit_type)} {String(preview.benefit_value)}</p>
+        <div className="mt-4 rounded-2xl border bg-card p-4 shadow-sm">
+          <p className="text-base"><span className="text-muted-foreground">Guest first name:</span> <strong>{String(preview.customer_first_name ?? "")}</strong></p>
+          <p className="mt-1"><span className="text-muted-foreground">Offer:</span> {String(preview.offer)} · {String(preview.benefit_type)} {String(preview.benefit_value)}</p>
           <p className="text-xs text-muted-foreground">
             Valid {new Date(String(preview.valid_from)).toLocaleDateString()} – {new Date(String(preview.expires_at)).toLocaleDateString()}
           </p>
-          <pre className="mt-1 text-xs">{JSON.stringify(preview.rules)}</pre>
           <label className="mt-3 block text-sm">
             Bill total (optional, for ROI)
-            <input value={billTotal} onChange={(e) => setBillTotal(e.target.value)} inputMode="decimal" className="mt-1 w-full rounded-md border px-3 py-2" />
+            <input value={billTotal} onChange={(e) => setBillTotal(e.target.value)} inputMode="decimal" className="mt-1 w-full rounded-lg border bg-background px-3 py-2" />
           </label>
           <label className="mt-2 block text-sm">
             Bill reference (optional)
-            <input value={billRef} onChange={(e) => setBillRef(e.target.value)} className="mt-1 w-full rounded-md border px-3 py-2" />
+            <input value={billRef} onChange={(e) => setBillRef(e.target.value)} className="mt-1 w-full rounded-lg border bg-background px-3 py-2" />
           </label>
-          <Button className="mt-3 w-full" onClick={redeem}>Redeem</Button>
+          <label className="mt-3 flex items-center gap-2 rounded-lg border bg-secondary/50 p-3 text-sm font-medium">
+            <input
+              type="checkbox"
+              checked={onePerBillConfirmed}
+              onChange={(e) => setOnePerBillConfirmed(e.target.checked)}
+              className="h-5 w-5"
+            />
+            Confirm: only one voucher used on this bill
+          </label>
+          <Button size="lg" className="mt-3 w-full" disabled={!onePerBillConfirmed} onClick={redeem}>
+            Redeem Voucher
+          </Button>
         </div>
       ) : null}
-    </main>
+    </StaffShell>
   );
 }

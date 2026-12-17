@@ -1,4 +1,5 @@
 // Protected job trigger. Called by pg_cron/Edge Function/scheduler with JOB_SECRET. Idempotent. (spec section 15 + 18)
+import { timingSafeEqual } from "node:crypto";
 import { runDispatchMessages } from "@/jobs/dispatchMessages";
 import { runOrderEscalation } from "@/jobs/orderEscalation";
 import { runExpireVouchers, runActivateScheduledVouchers } from "@/jobs/expireVouchers";
@@ -26,7 +27,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ name: s
   // auth: Bearer JOB_SECRET
   const authz = req.headers.get("authorization") ?? "";
   const token = authz.startsWith("Bearer ") ? authz.slice(7) : "";
-  if (token !== env().JOB_SECRET) return unauthorized();
+  const expected = env().JOB_SECRET;
+  const a = Buffer.from(token);
+  const b = Buffer.from(expected);
+  if (!token || a.length !== b.length || !timingSafeEqual(a, b)) return unauthorized();
   const { name } = await params;
   const job = JOBS[name];
   if (!job) return notFound("unknown_job");

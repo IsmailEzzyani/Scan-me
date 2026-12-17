@@ -58,8 +58,13 @@ export function aiProvider(): AiProvider {
 export function rateLimiter(): RateLimiter {
   if (_rl) return _rl;
   const e = env();
-  if (e.UPSTASH_REDIS_REST_URL && e.UPSTASH_REDIS_REST_TOKEN) _rl = new UpstashRateLimiter(e.UPSTASH_REDIS_REST_URL, e.UPSTASH_REDIS_REST_TOKEN);
-  else _rl = new InMemoryRateLimiter();
+  if (e.UPSTASH_REDIS_REST_URL && e.UPSTASH_REDIS_REST_TOKEN) {
+    _rl = new UpstashRateLimiter(e.UPSTASH_REDIS_REST_URL, e.UPSTASH_REDIS_REST_TOKEN);
+  } else if (process.env.NODE_ENV === "production" && process.env.MULTI_INSTANCE === "true") {
+    throw new Error("UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are required in multi-instance production");
+  } else {
+    _rl = new InMemoryRateLimiter();
+  }
   return _rl;
 }
 

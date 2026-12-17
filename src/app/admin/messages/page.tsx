@@ -12,6 +12,9 @@ export default function AdminMessagesPage() {
   const { ready, authFetch, logout } = useStaffAuth();
   const [templates, setTemplates] = useState<TemplateInfo[]>([]);
   const [logs, setLogs] = useState<LogRow[]>([]);
+  const [sendingPaused, setSendingPaused] = useState(false);
+  const [budget, setBudget] = useState(0);
+  const [monthSpent, setMonthSpent] = useState(0);
   const [to, setTo] = useState("");
   const [templateKey, setTemplateKey] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
@@ -26,6 +29,9 @@ export default function AdminMessagesPage() {
         const tpls: TemplateInfo[] = d.templates ?? [];
         setTemplates(tpls);
         setLogs(d.logs ?? []);
+        setSendingPaused(Boolean(d.sendingPaused));
+        setBudget(Number(d.config?.monthly_marketing_message_budget ?? 0));
+        setMonthSpent(Number(d.monthSpent ?? 0));
         setTemplateKey((prev) => prev || tpls[0]?.key || "");
       }
     } finally {
@@ -37,13 +43,26 @@ export default function AdminMessagesPage() {
     if (ready) void load();
   }, [ready, load]);
 
+  async function togglePause() {
+    const next = !sendingPaused;
+    const res = await authFetch("/api/admin/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "toggle_pause", paused: next }),
+    });
+    if (res.ok) {
+      setSendingPaused(next);
+      setNotice(next ? "ALL outbound sends paused." : "Outbound sends resumed.");
+    }
+  }
+
   async function sendTest(e: React.FormEvent) {
     e.preventDefault();
     setNotice(null);
     const res = await authFetch("/api/admin/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ to, template_key: templateKey }),
+      body: JSON.stringify({ action: "test", to, template_key: templateKey }),
     });
     const d = await res.json().catch(() => ({}));
     setNotice(res.ok && d.ok ? "Test message sent." : "Send failed.");
@@ -56,10 +75,31 @@ export default function AdminMessagesPage() {
     <main className="mx-auto max-w-5xl px-4 py-8">
       <AdminHeader title="Message Center" onLogout={logout} />
 
+      <div className="mb-6 grid gap-4 sm:grid-cols-2">
+        <div className="flex items-center justify-between rounded-2xl border bg-card p-5 shadow-sm">
+          <div>
+            <div className="text-sm font-bold">Kill Switch</div>
+            <div className="text-xs text-muted-foreground">
+              {sendingPaused ? "All scheduled sends are currently HELD." : "Scheduled sends are active."}
+            </div>
+          </div>
+          <Button variant={sendingPaused ? "default" : "destructive"} onClick={togglePause}>
+            {sendingPaused ? "RESUME SENDS" : "PAUSE ALL SENDS"}
+          </Button>
+        </div>
+
+        <div className="rounded-2xl border bg-card p-5 shadow-sm">
+          <div className="text-xs text-muted-foreground">Monthly Marketing Budget</div>
+          <div className="mt-1 text-2xl font-bold">
+            {monthSpent} / {budget > 0 ? budget : "Unlimited"}
+          </div>
+        </div>
+      </div>
+
       <form onSubmit={sendTest} className="mb-6 flex flex-wrap items-end gap-3 rounded-2xl border bg-card p-5 shadow-sm">
         <label className="min-w-[200px] flex-1 text-xs font-medium">
           Staff WhatsApp Number (E.164)
-          <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="+15551234567" required className="mt-1 w-full rounded-lg border bg-background px-3 py-2 text-sm" />
+          <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="+212600000000" required className="mt-1 w-full rounded-lg border bg-background px-3 py-2 text-sm" />
         </label>
         <label className="min-w-[200px] flex-1 text-xs font-medium">
           Template

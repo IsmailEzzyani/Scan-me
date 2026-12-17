@@ -55,6 +55,25 @@ const EnvSchema = z.object({
 export type Env = z.infer<typeof EnvSchema>;
 
 let cached: Env | null = null;
+const SECRET_KEYS = [
+  "TABLE_TOKEN_SECRET",
+  "WALLET_LINK_SECRET",
+  "OTP_PEPPER",
+  "IP_HASH_SALT",
+  "SESSION_SECRET",
+  "JOB_SECRET",
+] as const;
+
+export function assertStrongProductionSecrets(e: Env): void {
+  if (process.env.NODE_ENV !== "production") return;
+  for (const key of SECRET_KEYS) {
+    const val = e[key];
+    if (!val || val.length < 32 || val.startsWith("dev-") || val.includes("change-me")) {
+      throw new Error(`Insecure ${key} in production: must be >= 32 chars and not a dev placeholder`);
+    }
+  }
+}
+
 export function env(): Env {
   if (cached) return cached;
   const parsed = EnvSchema.safeParse(process.env);
@@ -64,6 +83,7 @@ export function env(): Env {
     cached = EnvSchema.parse({ ...process.env });
     return cached;
   }
+  assertStrongProductionSecrets(parsed.data);
   cached = parsed.data;
   return cached;
 }

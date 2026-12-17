@@ -37,7 +37,7 @@ export async function GET(req: Request) {
         photo_url: i.photo_url,
         allergens: i.allergens ?? [],
         tags: i.tags ?? [],
-        available: i.available,
+        available: Boolean(i.available) && (i.is_available === undefined ? true : Boolean(i.is_available)),
         sort_order: i.sort_order,
         kind: i.kind ?? "food",
       };

@@ -3,6 +3,7 @@ import { adminClient } from "@/lib/db/supabase";
 import { evaluateEscalation } from "@/lib/domain/orders";
 import { whatsappProvider } from "@/lib/providers";
 import { staffWhatsappNumbers } from "@/lib/env";
+import { emitAlert } from "@/lib/alerts";
 
 export async function runOrderEscalation(now = new Date()) {
   const db = adminClient();
@@ -18,7 +19,7 @@ export async function runOrderEscalation(now = new Date()) {
       .from("orders")
       .select("id,status,submitted_at,acknowledged_at,needs_attention,number,table_id")
       .eq("restaurant_id", r.id)
-      .eq("status", "new");
+      .eq("status", "received");
 
     for (const o of orders ?? []) {
       const decision = evaluateEscalation({
@@ -42,6 +43,7 @@ export async function runOrderEscalation(now = new Date()) {
       if (secondNum) await wa.sendText(secondNum, `ALERT order ${o.number} not acknowledged within timeout.`);
 
       await db.from("events").insert({ restaurant_id: r.id, name: "order_escalated", properties: { order_number: o.number }, created_at: now.toISOString() });
+      await emitAlert(db, r.id, "escalation", { order_id: o.id, order_number: o.number });
       escalated++;
     }
   }

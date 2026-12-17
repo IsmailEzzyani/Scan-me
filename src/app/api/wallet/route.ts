@@ -1,6 +1,5 @@
 import { adminClient } from "@/lib/db/supabase";
-import { verifyWalletLink } from "@/lib/domain/walletLink";
-import { signWalletLink } from "@/lib/domain/walletLink";
+import { verifyWalletLink, signWalletLink, isWalletTokenCurrent } from "@/lib/domain/walletLink";
 import { env } from "@/lib/env";
 import { json, unauthorized, serverError, notFound } from "@/lib/http";
 import { analytics } from "@/lib/providers";
@@ -14,8 +13,9 @@ export async function GET(req: Request) {
   try {
     const db = adminClient();
     const { customer_id, restaurant_id } = verified.payload;
-    const { data: customer } = await db.from("customers").select("id,name,locale,referral_code").eq("id", customer_id).maybeSingle();
+    const { data: customer } = await db.from("customers").select("id,restaurant_id,name,locale,referral_code,wallet_token_version,deleted_at").eq("id", customer_id).maybeSingle();
     if (!customer) return notFound();
+    if (!isWalletTokenCurrent(verified.payload, customer as never)) return unauthorized("revoked");
     const { data: vouchers } = await db.from("vouchers").select("*").eq("customer_id", customer_id).in("status", ["scheduled", "active"]).order("expires_at", { ascending: true });
     const { data: restaurant } = await db.from("restaurants").select("name,slug").eq("id", restaurant_id).maybeSingle();
     const { data: consents } = await db.from("consents").select("purpose,channel,granted_at,revoked_at").eq("customer_id", customer_id);

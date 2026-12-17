@@ -31,6 +31,7 @@ export async function POST(req: Request) {
     const ok = await rl.limit(`orders:${body.sessionId}`, 10, 300);
     if (!ok.success) return tooMany();
 
+    const headerIdem = req.headers.get("idempotency-key") ?? undefined;
     const { data: restaurant } = await db.from("restaurants").select("name").eq("id", session.restaurantId).maybeSingle();
     const result = await createOrder(db, {
       restaurantId: session.restaurantId,
@@ -41,7 +42,7 @@ export async function POST(req: Request) {
       lines: body.lines,
       notes: body.notes ?? null,
       hasAllergy: body.hasAllergy,
-      idempotencyKey: body.idempotencyKey ?? null,
+      idempotencyKey: body.idempotencyKey ?? headerIdem ?? null,
       customerLocale: session.locale,
       orderDelivery: env().ORDER_DELIVERY,
     });

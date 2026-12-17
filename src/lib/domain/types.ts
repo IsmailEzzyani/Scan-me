@@ -82,7 +82,7 @@ export interface ScheduledMessage {
   updated_at: string;
 }
 
-export type OrderStatus = "new" | "acknowledged" | "preparing" | "served" | "cancelled";
+export type OrderStatus = "received" | "acknowledged" | "preparing" | "served" | "delivered" | "cancelled";
 export type OrderNotificationStatus = "pending" | "sent" | "delivered" | "failed" | "acknowledged";
 
 export interface Order {

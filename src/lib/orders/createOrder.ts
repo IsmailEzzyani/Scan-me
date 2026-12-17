@@ -73,7 +73,7 @@ export async function createOrder(db: SupabaseClient, input: CreateOrderInput): 
       table_id: input.tableId,
       customer_id: input.customerId ?? null,
       number,
-      status: "new",
+      status: "received",
       subtotal: priced.subtotal,
       notes: input.notes ?? null,
       has_allergy: hasAllergy,
@@ -180,6 +180,7 @@ function stripTags(s: string): string {
 }
 
 function mapItem(row: Record<string, unknown>, translations: Record<string, unknown>[]): MenuItem {
+  const isAvail = row.is_available !== undefined ? Boolean(row.is_available) : Boolean(row.available);
   return {
     id: String(row.id),
     category_id: String(row.category_id),
@@ -189,7 +190,7 @@ function mapItem(row: Record<string, unknown>, translations: Record<string, unkn
     photo_url: (row.photo_url as string | null) ?? null,
     allergens: (row.allergens as string[]) ?? [],
     tags: (row.tags as string[]) ?? [],
-    available: Boolean(row.available),
+    available: Boolean(row.available) && isAvail,
     sort_order: Number(row.sort_order ?? 0),
     kind: (row.kind as string) ?? "food",
     translations: translations.map((t) => ({ locale: t.locale as MenuItem["translations"][number]["locale"], name: (t.name as string) ?? undefined, description: (t.description as string) ?? undefined, status: (t.status as "draft" | "approved") ?? "approved" })),

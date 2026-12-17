@@ -13,16 +13,18 @@ const Body = z.object({
   verifiedToken: z.string().min(1),
   name: z.string().min(1).max(120),
   phone: z.string().min(3),
-  email: z.string().email(),
+  email: z.string().email().optional().or(z.literal("")).nullable(),
   defaultCountry: z.string().length(2).optional(),
-  birthdayDay: z.number().int().min(1).max(31),
-  birthdayMonth: z.number().int().min(1).max(12),
+  birthdayDay: z.number().int().min(1).max(31).optional().nullable(),
+  birthdayMonth: z.number().int().min(1).max(12).optional().nullable(),
+  birthdayOptIn: z.boolean().optional(),
   locale: z.string().optional(),
   acceptTerms: z.boolean(), // required
   marketingConsent: z.boolean().default(false), // optional, unticked
-  referralCode: z.string().optional(),
+  referralCode: z.string().optional().nullable(),
   deviceFingerprint: z.string().optional(),
   policyVersion: z.string().default("1.0"),
+  website: z.string().optional(), // honeypot
 });
 
 const POLICY_VERSION = "1.0";
@@ -34,12 +36,14 @@ export async function POST(req: Request) {
   } catch (e) {
     return e instanceof z.ZodError ? zodError(e) : badRequest("invalid_json");
   }
+  if (body.website && body.website.trim() !== "") {
+    return badRequest("invalid_submission");
+  }
   try {
     const db = adminClient();
     const session = await validateSession(db, body.sessionId);
     if (!session) return badRequest("no_session");
 
-    // rate limit claim per phone + session
     const rl = rateLimiter();
     const ok = await rl.limit(`claim:${body.phone}`, 5, 600);
     if (!ok.success) return tooMany();
@@ -50,10 +54,11 @@ export async function POST(req: Request) {
       verifiedPhoneToken: body.verifiedToken,
       name: body.name,
       phoneRaw: body.phone,
-      emailRaw: body.email,
-      defaultCountry: body.defaultCountry,
-      birthdayDay: body.birthdayDay,
-      birthdayMonth: body.birthdayMonth,
+      emailRaw: body.email ?? null,
+      defaultCountry: body.defaultCountry ?? "MA",
+      birthdayDay: body.birthdayDay ?? null,
+      birthdayMonth: body.birthdayMonth ?? null,
+      birthdayOptIn: body.birthdayOptIn,
       locale: pickLocale(body.locale, session.locale as never),
       acceptTerms: body.acceptTerms,
       marketingConsent: body.marketingConsent,
